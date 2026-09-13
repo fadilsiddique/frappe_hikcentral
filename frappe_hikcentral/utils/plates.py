@@ -1,0 +1,148 @@
+# Copyright (c) 2026, Upscape Technologies and contributors
+# For license information, please see license.txt
+
+"""Plate normalisation — the one place plate identity is decided.
+
+Both the outbound sync and the inbound matcher route through here. If they normalised
+differently, a plate the sync pushed would fail to match the read it produced, and the
+symptom would be "the barrier opened but the booking was never updated".
+
+Area mode
+---------
+``/artemis/api/resource/v1/vehicle/area/get`` reports ``currentArea``: 0 (General) or
+1 (Middle East and North Africa). In MENA mode the platform's identity for a plate is
+``combinePlateLicense`` = ``plateAreaName-plateCategory-plateNo`` (e.g. ``AUH-13-12345``),
+**not** the bare number. In General mode ``combinePlateLicense`` equals ``plateNo``.
+
+Leading zeros
+-------------
+``dr_wash`` stores ``Customer Vehicle.plate_number`` as an ``Int``, so leading zeros were
+already lost before this app ever saw the data. We never zero-pad to compensate — that
+fabricates plates that do not exist and could open a barrier for a stranger's car.
+"""
+
+import re
+
+# The plate area enum, verbatim from the Developer Guide (vehicle/single/add, Table 5-97).
+PLATE_AREA_BY_NAME = {
+	"BHR": 60,
+	"LEB": 62,
+	"UAE": 66,
+	"OMN": 68,
+	"QAT": 72,
+	"KSA": 77,
+	"KUW": 84,
+	"SYR": 85,
+	"IRQ": 90,
+	"YMN": 93,
+	"JOR": 94,
+	"EGY": 104,
+	"AUH": 256,
+	"FUJ": 257,
+	"DXB": 258,
+	"RAK": 259,
+	"AJM": 260,
+	"SHJ": 261,
+	"UAQ": 262,
+	"FED": 263,
+}
+
+PLATE_AREA_BY_VALUE = {v: k for k, v in PLATE_AREA_BY_NAME.items()}
+
+AREA_GENERAL = 0
+AREA_MENA = 1
+
+# Characters the platform rejects in plateNo / plateCategory (guide, Table 5-97).
+FORBIDDEN_PLATE_CHARS = re.compile(r"""['/\\:*?"<>|]""")
+
+# OCR pairs that genuinely confuse ANPR cameras. Applied only when fuzzy matching is
+# switched on, and only as a fallback after an exact match has already failed.
+OCR_CONFUSIONS = {
+	"O": "0",
+	"Q": "0",
+	"D": "0",
+	"I": "1",
+	"L": "1",
+	"B": "8",
+	"S": "5",
+	"Z": "2",
+	"G": "6",
+}
+
+
+def normalise_plate(plate):
+	"""Reduce a plate fragment to a comparable form: uppercase alphanumerics only.
+
+	Separators, spaces and punctuation carry no identity — ``12345``, ``12-345`` and
+	``12 345`` are the same plate to every camera that will ever read it.
+	"""
+	if plate is None:
+		return ""
+	return re.sub(r"[^A-Z0-9]", "", str(plate).upper())
+
+
+def fuzzy_plate(plate):
+	"""Collapse OCR-confusable characters so two readings of one plate agree.
+
+	Deliberately lossy and one-directional: letters fold onto digits, never the reverse,
+	so the result is a bucket key rather than a plate. Only ever used to widen a search
+	that already found nothing.
+	"""
+	normalised = normalise_plate(plate)
+	return "".join(OCR_CONFUSIONS.get(ch, ch) for ch in normalised)
+
+
+def area_value(area_name):
+	"""Emirate/country code (``AUH``) → the platform's ``plateArea`` number."""
+	if area_name is None:
+		return None
+	return PLATE_AREA_BY_NAME.get(str(area_name).strip().upper())
+
+
+def area_name(value):
+	"""``plateArea`` number → the code (``AUH``). Accepts the ``66-UAE`` form too."""
+	if value is None or value == "":
+		return None
+	text = str(value).strip().upper()
+	if "-" in text:
+		# The `country` field on ANPR events arrives as "66-UAE".
+		head, _, tail = text.partition("-")
+		if tail in PLATE_AREA_BY_NAME:
+			return tail
+		text = head
+	try:
+		return PLATE_AREA_BY_VALUE.get(int(text))
+	except (TypeError, ValueError):
+		return text if text in PLATE_AREA_BY_NAME else None
+
+
+def combine_plate_license(plate_no, plate_category=None, plate_area_name=None):
+	"""Build the platform's ``combinePlateLicense``.
+
+	MENA format is ``plateAreaName-plateCategory-plateNo``. Components that are missing
+	are dropped rather than rendered empty — ``AUH--12345`` is not a plate the platform
+	would ever produce, and emitting it would guarantee a mismatch.
+	"""
+	parts = [p for p in (plate_area_name, plate_category, plate_no) if p not in (None, "")]
+	return "-".join(str(p).strip().upper() for p in parts)
+
+
+def identity_key(plate_no, plate_category=None, plate_area_name=None, mena=False):
+	"""The comparison key for a plate under the platform's current area mode.
+
+	In General mode the plate number alone is the identity. In MENA mode the emirate and
+	the plate code are part of it — ``AUH-13-12345`` and ``DXB-13-12345`` are two cars.
+	"""
+	if mena:
+		return normalise_plate(
+			combine_plate_license(plate_no, plate_category, plate_area_name)
+		)
+	return normalise_plate(plate_no)
+
+
+def is_valid_plate_component(value):
+	"""Reject values the platform will refuse, before spending a round trip on them."""
+	if value in (None, ""):
+		return False
+	text = str(value)
+	return bool(text) and len(text) <= 32 and not FORBIDDEN_PLATE_CHARS.search(text)

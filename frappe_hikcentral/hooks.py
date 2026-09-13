@@ -247,9 +247,20 @@ app_license = "mit"
 # Automatically update python controller files with type annotations for this app.
 # export_python_type_annotations = True
 
-# default_log_clearing_doctypes = {
-# 	"Logging DocType Name": 30  # days to retain logs
-# }
+scheduler_events = {
+	# Recovers gate reads the platform never delivered. It caches at most 500 undelivered
+	# events for at most a day, and pushes nothing at all during a platform outage, so
+	# polling is the only way a dropped read is ever noticed.
+	"hourly_long": [
+		"frappe_hikcentral.anpr.scheduled_reconcile",
+	],
+}
+
+# A compound gate logs every passing vehicle, not just customers, so this table grows
+# quickly. Retention is tunable per site in Log Settings.
+default_log_clearing_doctypes = {
+	"ANPR Event Log": 90,
+}
 
 # Translation
 # ------------

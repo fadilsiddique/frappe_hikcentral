@@ -1,0 +1,251 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-08-26 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "event_section",
+  "event_time",
+  "direction",
+  "camera_index_code",
+  "column_break_event",
+  "source",
+  "camera_label",
+  "zone",
+  "plate_section",
+  "plate_no",
+  "plate_category",
+  "plate_area_name",
+  "column_break_plate",
+  "plate_area_value",
+  "combine_plate_license",
+  "normalised_plate",
+  "match_section",
+  "match_status",
+  "reference_doctype",
+  "column_break_match",
+  "reference_name",
+  "notes",
+  "media_section",
+  "vehicle_group_index_code",
+  "vehicle_pic_uri",
+  "column_break_media",
+  "picture",
+  "raw_section",
+  "event_id",
+  "dedupe_key",
+  "raw_payload"
+ ],
+ "fields": [
+  {
+   "fieldname": "event_section",
+   "fieldtype": "Section Break",
+   "label": "Event"
+  },
+  {
+   "fieldname": "event_time",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Event Time",
+   "search_index": 1,
+   "description": "Site-local. Converted from the platform's offset-bearing timestamp on ingest."
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Direction",
+   "options": "\nEntry\nExit\nIgnore",
+   "description": "Resolved from the camera map, never from the event's vehicleDirectionType."
+  },
+  {
+   "fieldname": "camera_index_code",
+   "fieldtype": "Data",
+   "label": "Camera Index Code",
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_event",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Source",
+   "options": "Callback\nReconcile\nManual",
+   "description": "Callback is a pushed event; Reconcile is one recovered by polling passing records."
+  },
+  {
+   "fieldname": "camera_label",
+   "fieldtype": "Data",
+   "label": "Camera Label"
+  },
+  {
+   "fieldname": "zone",
+   "fieldtype": "Select",
+   "label": "Zone",
+   "options": "\nCompound Gate\nBay\nOther"
+  },
+  {
+   "fieldname": "plate_section",
+   "fieldtype": "Section Break",
+   "label": "Plate"
+  },
+  {
+   "fieldname": "plate_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Plate Number",
+   "search_index": 1
+  },
+  {
+   "fieldname": "plate_category",
+   "fieldtype": "Data",
+   "label": "Plate Category",
+   "description": "The UAE plate code, e.g. 13 or A."
+  },
+  {
+   "fieldname": "plate_area_name",
+   "fieldtype": "Data",
+   "label": "Plate Area Name",
+   "description": "Emirate code such as AUH or DXB, from the event's siraCountryName."
+  },
+  {
+   "fieldname": "column_break_plate",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "plate_area_value",
+   "fieldtype": "Int",
+   "label": "Plate Area Value",
+   "description": "The platform's numeric plateArea enum, e.g. 256 for AUH."
+  },
+  {
+   "fieldname": "combine_plate_license",
+   "fieldtype": "Data",
+   "label": "Combined Plate License",
+   "description": "plateAreaName-plateCategory-plateNo. This is the plate's identity when the platform is in MENA area mode."
+  },
+  {
+   "fieldname": "normalised_plate",
+   "fieldtype": "Data",
+   "label": "Normalised Plate",
+   "search_index": 1,
+   "description": "Uppercase alphanumerics only. The single key both sync and matching compare on."
+  },
+  {
+   "fieldname": "match_section",
+   "fieldtype": "Section Break",
+   "label": "Match"
+  },
+  {
+   "default": "Pending",
+   "fieldname": "match_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Match Status",
+   "options": "Pending\nMatched\nUnmatched\nIgnored\nError",
+   "search_index": 1,
+   "description": "Unmatched is normal and expected - a compound gate sees walk-ins, staff, suppliers and deliveries as well as customers."
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "Reference Document Type",
+   "options": "DocType"
+  },
+  {
+   "fieldname": "column_break_match",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference Name",
+   "options": "reference_doctype"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "media_section",
+   "fieldtype": "Section Break",
+   "label": "Vehicle"
+  },
+  {
+   "fieldname": "vehicle_group_index_code",
+   "fieldtype": "Data",
+   "label": "Vehicle Group Index Code"
+  },
+  {
+   "fieldname": "vehicle_pic_uri",
+   "fieldtype": "Data",
+   "label": "Vehicle Picture URI",
+   "description": "A Vsm:// reference, not an HTTP URL. Resolve it through the platform's image endpoint."
+  },
+  {
+   "fieldname": "column_break_media",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "picture",
+   "fieldtype": "Attach Image",
+   "label": "Picture"
+  },
+  {
+   "fieldname": "raw_section",
+   "fieldtype": "Section Break",
+   "label": "Raw"
+  },
+  {
+   "fieldname": "event_id",
+   "fieldtype": "Data",
+   "label": "Event ID"
+  },
+  {
+   "fieldname": "dedupe_key",
+   "fieldtype": "Data",
+   "label": "Dedupe Key",
+   "read_only": 1,
+   "unique": 1,
+   "description": "Makes ingestion idempotent, so a pushed event and the same event recovered by reconciliation produce one row."
+  },
+  {
+   "fieldname": "raw_payload",
+   "fieldtype": "Long Text",
+   "label": "Raw Payload"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-08-26 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Frappe Hikcentral",
+ "name": "ANPR Event Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "event_time",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "plate_no"
+}

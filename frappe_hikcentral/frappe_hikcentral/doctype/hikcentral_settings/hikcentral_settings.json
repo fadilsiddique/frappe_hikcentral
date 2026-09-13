@@ -1,0 +1,303 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-08-26 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "connection_tab",
+  "enabled",
+  "column_break_conn_top",
+  "area_mode",
+  "credentials_section",
+  "base_url",
+  "app_key",
+  "app_secret",
+  "column_break_creds",
+  "api_user_id",
+  "verify_ssl",
+  "request_timeout",
+  "max_retries",
+  "events_tab",
+  "subscription_active",
+  "subscribed_on",
+  "column_break_events",
+  "subscribed_event_types",
+  "callback_section",
+  "callback_base_url",
+  "callback_token",
+  "column_break_callback",
+  "callback_token_header",
+  "callback_rate_limit",
+  "cameras_tab",
+  "cameras",
+  "operations_tab",
+  "reconcile_section",
+  "reconcile_enabled",
+  "reconcile_window_hours",
+  "column_break_reconcile",
+  "reconcile_page_size",
+  "last_reconcile_on",
+  "retention_section",
+  "store_raw_payload",
+  "download_pictures",
+  "column_break_retention",
+  "log_requests",
+  "debug_logging"
+ ],
+ "fields": [
+  {
+   "fieldname": "connection_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connection"
+  },
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "description": "Master switch. When off, no outbound calls are made and inbound event callbacks are rejected."
+  },
+  {
+   "fieldname": "column_break_conn_top",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "area_mode",
+   "fieldtype": "Select",
+   "label": "Area Mode",
+   "options": "\nGeneral\nMiddle East and North Africa",
+   "read_only": 1,
+   "description": "Detected from the platform, not set here. In MENA mode a plate's identity is plateAreaName-plateCategory-plateNo, not the bare number. Use Detect Area Mode to refresh."
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "Credentials"
+  },
+  {
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "Base URL",
+   "description": "https://host:port - no trailing path. The /artemis/... prefix is added per request."
+  },
+  {
+   "fieldname": "app_key",
+   "fieldtype": "Data",
+   "label": "App Key (AK)"
+  },
+  {
+   "fieldname": "app_secret",
+   "fieldtype": "Password",
+   "label": "App Secret (SK)"
+  },
+  {
+   "fieldname": "column_break_creds",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "api_user_id",
+   "fieldtype": "Data",
+   "label": "API User ID",
+   "description": "Sent as the userId header, which most resource/ and event/ endpoints require. Being a custom header, it participates in the request signature."
+  },
+  {
+   "default": "0",
+   "fieldname": "verify_ssl",
+   "fieldtype": "Check",
+   "label": "Verify SSL Certificate",
+   "description": "Off by default because HikCentral appliances usually ship a self-signed certificate. Turn on once a trusted certificate is installed."
+  },
+  {
+   "default": "30",
+   "fieldname": "request_timeout",
+   "fieldtype": "Int",
+   "label": "Request Timeout (seconds)"
+  },
+  {
+   "default": "2",
+   "fieldname": "max_retries",
+   "fieldtype": "Int",
+   "label": "Max Retries",
+   "description": "Retries apply to transport failures only. A non-zero response code is a considered answer from the platform and is never retried."
+  },
+  {
+   "fieldname": "events_tab",
+   "fieldtype": "Tab Break",
+   "label": "Events"
+  },
+  {
+   "default": "0",
+   "fieldname": "subscription_active",
+   "fieldtype": "Check",
+   "label": "Subscription Active",
+   "read_only": 1
+  },
+  {
+   "fieldname": "subscribed_on",
+   "fieldtype": "Datetime",
+   "label": "Subscribed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_events",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "131622",
+   "fieldname": "subscribed_event_types",
+   "fieldtype": "Small Text",
+   "label": "Subscribed Event Types",
+   "description": "Comma-separated event type codes. 131622 is License Plate Information Uploading. The platform only accepts codes between 100000 and 2147483647, so the Vehicle Matched/Mismatched camera events (130 / 131) cannot be subscribed - plate matching happens in Frappe instead. Left configurable so this can be re-probed without a code change."
+  },
+  {
+   "fieldname": "callback_section",
+   "fieldtype": "Section Break",
+   "label": "Callback"
+  },
+  {
+   "fieldname": "callback_base_url",
+   "fieldtype": "Data",
+   "label": "Callback Base URL",
+   "description": "Overrides the site URL when building the address given to the platform. Set this when the site sits behind a proxy or the platform reaches it on a different hostname."
+  },
+  {
+   "fieldname": "callback_token",
+   "fieldtype": "Password",
+   "label": "Callback Token",
+   "description": "Echoed by the platform in the HTTP header of every pushed event. This is the only thing authenticating an internet-facing endpoint - treat it as a secret and rotate it by re-subscribing."
+  },
+  {
+   "fieldname": "column_break_callback",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "token",
+   "fieldname": "callback_token_header",
+   "fieldtype": "Data",
+   "label": "Callback Token Header",
+   "description": "Header name carrying the token on pushed events. The guide states the token is returned in the HTTP header but does not name it; the receiver also checks a few common variants. Correct this once a real event has been observed."
+  },
+  {
+   "default": "120",
+   "fieldname": "callback_rate_limit",
+   "fieldtype": "Int",
+   "label": "Callback Rate Limit (per minute)",
+   "description": "Requests per minute accepted on the public callback endpoint before it starts rejecting. Set above the busiest expected gate traffic."
+  },
+  {
+   "fieldname": "cameras_tab",
+   "fieldtype": "Tab Break",
+   "label": "Cameras"
+  },
+  {
+   "fieldname": "cameras",
+   "fieldtype": "Table",
+   "label": "Cameras",
+   "options": "HikCentral Camera Map",
+   "description": "Maps each camera's index code to what it watches and which way traffic flows. Semantic entry/exit can only come from this table."
+  },
+  {
+   "fieldname": "operations_tab",
+   "fieldtype": "Tab Break",
+   "label": "Operations"
+  },
+  {
+   "fieldname": "reconcile_section",
+   "fieldtype": "Section Break",
+   "label": "Reconciliation"
+  },
+  {
+   "default": "1",
+   "fieldname": "reconcile_enabled",
+   "fieldtype": "Check",
+   "label": "Reconcile Enabled",
+   "description": "Polls passing records to recover events the platform never delivered. The platform caches at most 500 undelivered events for at most one day, and pushes nothing at all during a platform outage - so this is how missed gate reads are recovered."
+  },
+  {
+   "default": "6",
+   "fieldname": "reconcile_window_hours",
+   "fieldtype": "Int",
+   "label": "Reconcile Window (hours)",
+   "description": "How far back each run looks. Clamped to the platform's 31-day maximum span."
+  },
+  {
+   "fieldname": "column_break_reconcile",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "200",
+   "fieldname": "reconcile_page_size",
+   "fieldtype": "Int",
+   "label": "Reconcile Page Size",
+   "description": "Rows per page, 1-500."
+  },
+  {
+   "fieldname": "last_reconcile_on",
+   "fieldtype": "Datetime",
+   "label": "Last Reconcile On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retention_section",
+   "fieldtype": "Section Break",
+   "label": "Storage and Diagnostics"
+  },
+  {
+   "default": "1",
+   "fieldname": "store_raw_payload",
+   "fieldtype": "Check",
+   "label": "Store Raw Payload",
+   "description": "Keeps the full event JSON on each log row. Invaluable while commissioning; turn off at a busy gate where every passing vehicle creates a row. Retention is managed in Log Settings."
+  },
+  {
+   "default": "0",
+   "fieldname": "download_pictures",
+   "fieldtype": "Check",
+   "label": "Download Pictures",
+   "description": "Resolves each event's Vsm:// picture URI to a real image and attaches it. Off by default - a compound gate photographs every vehicle, not just customers, so this grows fast."
+  },
+  {
+   "fieldname": "column_break_retention",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "log_requests",
+   "fieldtype": "Check",
+   "label": "Log API Requests",
+   "description": "Writes an Integration Request per outbound call. Note these payloads contain plate numbers and owner names - personal data subject to your retention policy, tunable in Log Settings."
+  },
+  {
+   "default": "0",
+   "fieldname": "debug_logging",
+   "fieldtype": "Check",
+   "label": "Debug Logging",
+   "description": "Development only. Logs the exact signature base string of every request, which reveals the bytes covered by your app secret. Never leave this on in production."
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-08-26 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Frappe Hikcentral",
+ "name": "HikCentral Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
