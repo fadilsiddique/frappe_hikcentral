@@ -18,6 +18,7 @@ from frappe_hikcentral.utils.plates import (
 	identity_key,
 	is_valid_plate_component,
 	normalise_plate,
+	strip_plate_code,
 )
 
 
@@ -95,6 +96,47 @@ class TestIdentityKey(unittest.TestCase):
 		auh = identity_key("12345", "13", "AUH", mena=False)
 		dxb = identity_key("12345", "13", "DXB", mena=False)
 		self.assertEqual(auh, dxb)
+
+
+class TestStripPlateCode(unittest.TestCase):
+	"""Real reads from the DrWash gate, 9 Dec 2026."""
+
+	def test_letter_code_before_the_number_is_removed(self):
+		self.assertEqual(strip_plate_code("E33822", "E"), "33822")
+		self.assertEqual(strip_plate_code("B70459", "B"), "70459")
+
+	def test_letter_code_after_the_number_is_removed(self):
+		self.assertEqual(strip_plate_code("82215M", "M"), "82215")
+
+	def test_two_letter_codes(self):
+		self.assertEqual(strip_plate_code("DD123", "DD"), "123")
+
+	def test_clean_reads_are_untouched(self):
+		self.assertEqual(strip_plate_code("33822", "E"), "33822")
+		self.assertEqual(strip_plate_code("68472", "I"), "68472")
+
+	def test_numeric_codes_are_never_stripped(self):
+		# "297895" with code "2" may be a genuine six-digit plate.
+		self.assertEqual(strip_plate_code("297895", "2"), "297895")
+		self.assertEqual(strip_plate_code("97895", "2"), "97895")
+
+	def test_remainder_must_be_digits(self):
+		self.assertEqual(strip_plate_code("EABC", "E"), "EABC")
+
+	def test_missing_parts(self):
+		self.assertEqual(strip_plate_code("E33822", None), "E33822")
+		self.assertEqual(strip_plate_code(None, "E"), "")
+		self.assertEqual(strip_plate_code("Unknown", ""), "UNKNOWN")
+
+	def test_read_and_booking_key_the_same(self):
+		# The missed booking CWB-26-00178: read E33822/E, booked 33822/E.
+		self.assertEqual(identity_key("E33822", "E"), identity_key("33822", "E"))
+		self.assertEqual(
+			identity_key("E33822", "E", "AJM", mena=True),
+			identity_key("33822", "E", "AJM", mena=True),
+		)
+		# Same Omani car, read both ways at entry and exit.
+		self.assertEqual(identity_key("82215M", "M"), identity_key("82215", "M"))
 
 
 class TestFuzzy(unittest.TestCase):

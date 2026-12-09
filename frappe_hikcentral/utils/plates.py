@@ -81,6 +81,35 @@ def normalise_plate(plate):
 	return re.sub(r"[^A-Z0-9]", "", str(plate).upper())
 
 
+def strip_plate_code(plate_no, plate_category=None):
+	"""Remove a plate code that the camera read into the plate number.
+
+	UAE cameras sometimes fold the plate code into ``plateNo``: ``E33822`` with
+	``plateCategory`` ``E``, or ``82215M`` with ``M`` on an Omani plate, while the same car
+	read a minute earlier came through as ``33822``. Bookings store the number alone, so
+	the code has to come off before the two can be compared.
+
+	Only codes containing a letter are stripped. A numeric code (Abu Dhabi ``2``,
+	``13``) is never removed, because ``297895`` with code ``2`` may be a real six-digit
+	number, and guessing would fabricate a plate. The remainder must be digits only, so a
+	plate made mostly of letters is left alone.
+	"""
+	plate = normalise_plate(plate_no)
+	code = normalise_plate(plate_category)
+	if not plate or not code or not any(ch.isalpha() for ch in code):
+		return plate
+
+	if plate.startswith(code):
+		rest = plate[len(code):]
+		if rest.isdigit():
+			return rest
+	if plate.endswith(code):
+		rest = plate[: -len(code)]
+		if rest.isdigit():
+			return rest
+	return plate
+
+
 def fuzzy_plate(plate):
 	"""Collapse OCR-confusable characters so two readings of one plate agree.
 
@@ -132,12 +161,17 @@ def identity_key(plate_no, plate_category=None, plate_area_name=None, mena=False
 
 	In General mode the plate number alone is the identity. In MENA mode the emirate and
 	the plate code are part of it — ``AUH-13-12345`` and ``DXB-13-12345`` are two cars.
+
+	Either way, a plate code the camera folded into the number is removed first
+	(``strip_plate_code``), so a read of ``E33822`` / ``E`` keys the same as a booking for
+	``33822`` / ``E``.
 	"""
+	number = strip_plate_code(plate_no, plate_category)
 	if mena:
 		return normalise_plate(
-			combine_plate_license(plate_no, plate_category, plate_area_name)
+			combine_plate_license(number, plate_category, plate_area_name)
 		)
-	return normalise_plate(plate_no)
+	return number
 
 
 def is_valid_plate_component(value):
