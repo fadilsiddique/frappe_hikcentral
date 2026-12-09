@@ -145,6 +145,30 @@ def area_name(value):
 		return text if text in PLATE_AREA_BY_NAME else None
 
 
+# plateArea values from 256 up are UAE emirates (AUH, FUJ, DXB, RAK, AJM, SHJ, UAQ, FED);
+# below that they are whole countries (66 = UAE).
+FIRST_EMIRATE_VALUE = 256
+
+
+def is_emirate(code):
+	"""Whether an area code (``AJM``) or value (``260``) names a UAE emirate."""
+	value = area_value(code) if not str(code or "").strip().isdigit() else int(str(code).strip())
+	return value is not None and value >= FIRST_EMIRATE_VALUE
+
+
+def area_from_combined(combined):
+	"""The area code at the front of a MENA ``combinePlateLicense`` (``AJM-B-B70459``).
+
+	General-mode records carry the bare plate (``64087``) or a placeholder
+	(``Not supported.-Unknown-Unknown``); neither yields an area.
+	"""
+	text = str(combined or "").strip().upper()
+	if "-" not in text:
+		return None
+	head = text.split("-", 1)[0]
+	return head if head in PLATE_AREA_BY_NAME else None
+
+
 def combine_plate_license(plate_no, plate_category=None, plate_area_name=None):
 	"""Build the platform's ``combinePlateLicense``.
 

@@ -24,9 +24,11 @@ from frappe.utils import add_to_date, cint, now_datetime
 
 from frappe_hikcentral.client import HikCentralClient
 from frappe_hikcentral.utils.plates import (
+	area_from_combined,
 	area_name,
 	area_value,
 	combine_plate_license,
+	is_emirate,
 	identity_key,
 	normalise_plate,
 )
@@ -161,9 +163,19 @@ def _extract_plate_fields(data, settings):
 	if area_number in (None, "") and data.get("plateArea") not in (None, ""):
 		area_number = data.get("plateArea")
 
-	# `country` arrives as "66-UAE" — the country, not the emirate, so it is only a
-	# fallback when the emirate fields are absent.
-	resolved_area = area_name(area_number) or area_name(area_label) or area_name(data.get("country"))
+	# `country` is the country (66 = UAE) on pushed events, but on passing records taken
+	# in MENA mode it is the emirate (260 = AJM). The combined licence carries the same
+	# emirate as its prefix. Prefer whichever source names an emirate.
+	candidates = [
+		area_name(area_number),
+		area_name(area_label),
+		area_from_combined(data.get("combinePlateLicense")),
+		area_name(data.get("country")),
+	]
+	candidates = [c for c in candidates if c]
+	resolved_area = next((c for c in candidates if is_emirate(c)), None) or (
+		candidates[0] if candidates else None
+	)
 
 	combined = data.get("combinePlateLicense") or combine_plate_license(
 		plate_no, plate_category, resolved_area
@@ -210,7 +222,11 @@ def ingest_event(event, source="Callback", settings=None):
 		event_time=event_time,
 	)
 
-	if frappe.db.exists("ANPR Event Log", {"dedupe_key": dedupe_key}):
+	existing = frappe.db.get_value("ANPR Event Log", {"dedupe_key": dedupe_key}, "name")
+	if existing:
+		# The push for this read usually arrived first and without its emirate; the
+		# passing record swept up here may carry it.
+		upgrade_plate_area(existing, plate_fields, settings)
 		return None
 
 	zone, direction, camera_label, enabled = _camera_context(settings, camera_index_code)
@@ -244,6 +260,18 @@ def ingest_event(event, source="Callback", settings=None):
 		# rolls back its own savepoint and reports "already have it", not an error.
 		frappe.db.rollback(save_point="ingest_event")
 		return None
+
+	if needs_emirate(doc):
+		# Pushed events never carry the emirate, even in MENA mode; the platform's
+		# stored passing record for the same read does.
+		frappe.enqueue(
+			"frappe_hikcentral.anpr.resolve_plate_area",
+			queue="long",
+			job_id=f"hik-area-{doc.name}",
+			deduplicate=True,
+			enqueue_after_commit=True,
+			log_name=doc.name,
+		)
 
 	if settings.download_pictures and doc.vehicle_pic_uri:
 		frappe.enqueue(
@@ -280,6 +308,127 @@ def ingest_events(payload, source="Callback"):
 				message=frappe.get_traceback(),
 			)
 	return inserted
+
+
+# ----------------------------------------------------------------------
+# Emirate
+# ----------------------------------------------------------------------
+
+UNREADABLE_PLATES = frozenset({"UNKNOWN", "NOPLATE"})
+AREA_LOOKUP_ATTEMPTS = 3
+AREA_LOOKUP_WAIT_SECONDS = 10
+AREA_LOOKUP_WINDOW_MINUTES = 2
+
+
+def needs_emirate(doc):
+	"""A readable UAE plate whose log row still names only the country."""
+	plate = normalise_plate(doc.get("plate_no"))
+	if not plate or plate in UNREADABLE_PLATES:
+		return False
+	if not doc.get("camera_index_code") or not doc.get("event_time"):
+		return False
+	area = doc.get("plate_area_name")
+	return area in (None, "", "UAE")
+
+
+def upgrade_plate_area(log_name, plate_fields, settings):
+	"""Write a more specific area onto an existing log row. Returns True if it changed.
+
+	Only ever upgrades: a country is replaced by an emirate, never the reverse, so a
+	later General-mode sweep cannot erase an emirate already captured.
+	"""
+	new_area = plate_fields.get("plate_area_name")
+	if not new_area or not is_emirate(new_area):
+		return False
+
+	row = frappe.db.get_value(
+		"ANPR Event Log", log_name, ["plate_no", "plate_category", "plate_area_name"], as_dict=True
+	)
+	if not row or row.plate_area_name == new_area or is_emirate(row.plate_area_name):
+		return False
+
+	combined = plate_fields.get("combine_plate_license") or combine_plate_license(
+		row.plate_no, row.plate_category, new_area
+	)
+	frappe.db.set_value(
+		"ANPR Event Log",
+		log_name,
+		{
+			"plate_area_name": new_area,
+			"plate_area_value": area_value(new_area),
+			"combine_plate_license": combined,
+			"normalised_plate": identity_key(
+				row.plate_no, row.plate_category, new_area, mena=settings.is_mena()
+			),
+		},
+		update_modified=False,
+	)
+	return True
+
+
+def resolve_plate_area(log_name):
+	"""Look up one read's passing record and copy its emirate onto the log row.
+
+	The record is matched on ``crossRecordSyscode``, which equals the pushed event's
+	``eventId``. The platform may not have written the record when the push lands, so
+	the lookup waits and retries a few times before giving up quietly; the hourly
+	reconciliation gets another chance at it.
+	"""
+	import time
+
+	from frappe_hikcentral.frappe_hikcentral.doctype.hikcentral_settings.hikcentral_settings import (
+		HikCentralSettings,
+	)
+
+	doc = frappe.db.get_value(
+		"ANPR Event Log",
+		log_name,
+		["name", "event_id", "event_time", "camera_index_code", "plate_no", "plate_area_name"],
+		as_dict=True,
+	)
+	if not doc or not needs_emirate(doc):
+		return
+
+	settings = HikCentralSettings.get_instance()
+	client = HikCentralClient(settings)
+	start_str, end_str = platform_window(
+		add_to_date(doc.event_time, minutes=-AREA_LOOKUP_WINDOW_MINUTES),
+		add_to_date(doc.event_time, minutes=AREA_LOOKUP_WINDOW_MINUTES),
+	)
+	wanted_plate = normalise_plate(doc.plate_no)
+
+	for attempt in range(AREA_LOOKUP_ATTEMPTS):
+		if attempt:
+			time.sleep(AREA_LOOKUP_WAIT_SECONDS)
+		try:
+			rows = client.iter_pages(
+				CROSS_RECORDS,
+				{
+					"cameraIndexCode": doc.camera_index_code,
+					"startTime": start_str,
+					"endTime": end_str,
+					"sortField": "PassTime",
+					"orderType": 0,
+				},
+				page_size=50,
+			)
+			record = None
+			for row in rows:
+				if doc.event_id and row.get("crossRecordSyscode") == doc.event_id:
+					record = row
+					break
+				if record is None and normalise_plate(row.get("plateNo")) == wanted_plate:
+					record = row
+		except Exception:
+			frappe.log_error(
+				title="HikCentral: emirate lookup failed",
+				message=f"ANPR Event Log: {log_name}\n{frappe.get_traceback()}",
+			)
+			return
+
+		if record:
+			upgrade_plate_area(log_name, _extract_plate_fields(record, settings), settings)
+			return
 
 
 # ----------------------------------------------------------------------
