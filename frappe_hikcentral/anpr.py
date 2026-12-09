@@ -31,6 +31,7 @@ from frappe_hikcentral.utils.plates import (
 	is_emirate,
 	identity_key,
 	normalise_plate,
+	strip_plate_code,
 )
 from frappe_hikcentral.utils.timeutils import from_platform, platform_window
 
@@ -177,12 +178,16 @@ def _extract_plate_fields(data, settings):
 		candidates[0] if candidates else None
 	)
 
-	combined = data.get("combinePlateLicense") or combine_plate_license(
-		plate_no, plate_category, resolved_area
-	)
+	# Cameras read the whole plate text, so the code often arrives glued to the number
+	# (plateNo "BB41635", plateCategory "BB") and the platform's own combined licence
+	# repeats it ("DXB-BB-BB41635"). Store the bare number and build the combined
+	# licence ourselves: DXB-BB-41635. The untouched read stays in raw_payload.
+	stripped = strip_plate_code(plate_no, plate_category)
+	number = stripped if stripped and stripped != normalise_plate(plate_no) else plate_no
+	combined = combine_plate_license(number, plate_category, resolved_area)
 
 	return {
-		"plate_no": plate_no,
+		"plate_no": number,
 		"plate_category": plate_category,
 		"plate_area_name": resolved_area,
 		"plate_area_value": area_value(resolved_area),
@@ -215,6 +220,9 @@ def ingest_event(event, source="Callback", settings=None):
 	event_time = from_platform(event.get("happenTime") or data.get("crossTime"))
 	plate_fields = _extract_plate_fields(data, settings)
 	event_id = event.get("eventId") or data.get("crossRecordSyscode")
+	# The dedupe key is built from the plate exactly as the camera sent it, so rows
+	# logged before plate numbers were cleaned still collapse with their reconcile copy.
+	raw_plate = data.get("plateNo") or data.get("plateLicense") or ""
 
 	# Pushed events never carry the emirate, even in MENA mode. Fetch it from the
 	# platform's passing record before the row exists, so the row is born with it and
@@ -228,7 +236,7 @@ def ingest_event(event, source="Callback", settings=None):
 	}):
 		record = _find_passing_record(
 			HikCentralClient(settings), camera_index_code, event_time, event_id,
-			plate_fields["plate_no"], quiet=True,
+			plate_fields["plate_no"], plate_fields["plate_category"], quiet=True,
 		)
 		if record:
 			found = _extract_plate_fields(record, settings)
@@ -241,7 +249,7 @@ def ingest_event(event, source="Callback", settings=None):
 	dedupe_key = build_dedupe_key(
 		event_id=event_id,
 		camera_index_code=camera_index_code,
-		plate=plate_fields["plate_no"],
+		plate=raw_plate,
 		event_time=event_time,
 	)
 
@@ -370,8 +378,10 @@ def upgrade_plate_area(log_name, plate_fields, settings):
 	if not row or row.plate_area_name == new_area or is_emirate(row.plate_area_name):
 		return False
 
-	combined = plate_fields.get("combine_plate_license") or combine_plate_license(
-		row.plate_no, row.plate_category, new_area
+	combined = combine_plate_license(
+		strip_plate_code(row.plate_no, row.plate_category) or row.plate_no,
+		row.plate_category,
+		new_area,
 	)
 	frappe.db.set_value(
 		"ANPR Event Log",
@@ -423,7 +433,7 @@ def resolve_plate_area(log_name):
 	doc = frappe.db.get_value(
 		"ANPR Event Log",
 		log_name,
-		["name", "event_id", "event_time", "camera_index_code", "plate_no", "plate_area_name"],
+		["name", "event_id", "event_time", "camera_index_code", "plate_no", "plate_category", "plate_area_name"],
 		as_dict=True,
 	)
 	if not doc or not needs_emirate(doc):
@@ -437,7 +447,8 @@ def resolve_plate_area(log_name):
 			time.sleep(AREA_LOOKUP_WAIT_SECONDS)
 		try:
 			record = _find_passing_record(
-				client, doc.camera_index_code, doc.event_time, doc.event_id, doc.plate_no
+				client, doc.camera_index_code, doc.event_time, doc.event_id, doc.plate_no,
+				doc.plate_category,
 			)
 		except Exception:
 			frappe.log_error(
@@ -451,7 +462,9 @@ def resolve_plate_area(log_name):
 			return
 
 
-def _find_passing_record(client, camera_index_code, event_time, event_id, plate_no, quiet=False):
+def _find_passing_record(
+	client, camera_index_code, event_time, event_id, plate_no, plate_category=None, quiet=False
+):
 	"""The platform's passing record for one read, or ``None``.
 
 	Matched on ``crossRecordSyscode`` (equal to the pushed ``eventId``), falling back to
@@ -463,7 +476,7 @@ def _find_passing_record(client, camera_index_code, event_time, event_id, plate_
 			add_to_date(event_time, minutes=-AREA_LOOKUP_WINDOW_MINUTES),
 			add_to_date(event_time, minutes=AREA_LOOKUP_WINDOW_MINUTES),
 		)
-		wanted_plate = normalise_plate(plate_no)
+		wanted_plate = normalise_plate(strip_plate_code(plate_no, plate_category))
 		fallback = None
 		for row in client.iter_pages(
 			CROSS_RECORDS,
@@ -478,7 +491,9 @@ def _find_passing_record(client, camera_index_code, event_time, event_id, plate_
 		):
 			if event_id and row.get("crossRecordSyscode") == event_id:
 				return row
-			if fallback is None and normalise_plate(row.get("plateNo")) == wanted_plate:
+			if fallback is None and wanted_plate and normalise_plate(
+				strip_plate_code(row.get("plateNo"), row.get("plateCategory"))
+			) == wanted_plate:
 				fallback = row
 		return fallback
 	except Exception:

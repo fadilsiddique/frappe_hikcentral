@@ -75,7 +75,8 @@ class TestExtraction(unittest.TestCase):
 		fields = anpr._extract_plate_fields(PASSING_RECORD_MENA, settings())
 		self.assertEqual(fields["plate_area_name"], "AJM")
 		self.assertEqual(fields["plate_area_value"], 260)
-		self.assertEqual(fields["combine_plate_license"], "AJM-B-B70459")
+		self.assertEqual(fields["combine_plate_license"], "AJM-B-70459")
+		self.assertEqual(fields["plate_no"], "70459")
 
 	def test_emirate_wins_over_country_whatever_the_order(self):
 		data = dict(PASSING_RECORD_MENA, country=66)
@@ -153,3 +154,40 @@ class TestFindPassingRecord(unittest.TestCase):
 		self.assertIsNone(self.find(FakeClient(error=RuntimeError("down")), quiet=True))
 		with self.assertRaises(RuntimeError):
 			self.find(FakeClient(error=RuntimeError("down")))
+
+
+class TestCleanPlateNumber(unittest.TestCase):
+	"""DXB BB 41635 at 19:22 on 9 Dec 2026: plateNo "BB41635", plateCategory "BB"."""
+
+	def test_code_is_stripped_and_combined_is_clean(self):
+		data = {"plateNo": "BB41635", "plateCategory": "BB", "country": 258,
+		        "combinePlateLicense": "DXB-BB-BB41635"}
+		fields = anpr._extract_plate_fields(data, settings(mena=True))
+		self.assertEqual(fields["plate_no"], "41635")
+		self.assertEqual(fields["combine_plate_license"], "DXB-BB-41635")
+		self.assertEqual(fields["normalised_plate"], "DXBBB41635")
+
+	def test_push_shape_is_cleaned_too(self):
+		data = {"plateNo": "BB41635", "plateCategory": "BB", "country": 66, "combinePlateLicense": ""}
+		fields = anpr._extract_plate_fields(data, settings())
+		self.assertEqual(fields["plate_no"], "41635")
+		self.assertEqual(fields["combine_plate_license"], "UAE-BB-41635")
+
+	def test_plate_without_glued_code_is_left_alone(self):
+		data = {"plateNo": "355408", "plateCategory": "3", "country": 66}
+		self.assertEqual(anpr._extract_plate_fields(data, settings())["plate_no"], "355408")
+
+	def test_unknown_is_left_alone(self):
+		data = {"plateNo": "Unknown", "plateCategory": "", "country": 0}
+		self.assertEqual(anpr._extract_plate_fields(data, settings())["plate_no"], "Unknown")
+
+	def test_foreign_glued_code(self):
+		data = {"plateNo": "82215M", "plateCategory": "M", "country": 68}
+		fields = anpr._extract_plate_fields(data, settings())
+		self.assertEqual(fields["plate_no"], "82215")
+		self.assertEqual(fields["combine_plate_license"], "OMN-M-82215")
+
+	def test_fallback_lookup_matches_a_glued_record(self):
+		row = {"crossRecordSyscode": "other", "plateNo": "BB41635", "plateCategory": "BB", "country": 258}
+		found = anpr._find_passing_record(FakeClient([row]), "6", "2026-12-09 19:22:01", "x", "41635", "BB")
+		self.assertIs(found, row)
