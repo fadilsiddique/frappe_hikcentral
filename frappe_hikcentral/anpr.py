@@ -214,9 +214,32 @@ def ingest_event(event, source="Callback", settings=None):
 	camera_index_code = event.get("srcIndex") or data.get("cameraIndexCode")
 	event_time = from_platform(event.get("happenTime") or data.get("crossTime"))
 	plate_fields = _extract_plate_fields(data, settings)
+	event_id = event.get("eventId") or data.get("crossRecordSyscode")
+
+	# Pushed events never carry the emirate, even in MENA mode. Fetch it from the
+	# platform's passing record before the row exists, so the row is born with it and
+	# consumers matching on after_insert see the full plate identity. One quick try;
+	# if the record is not there yet the row is inserted as-is and resolved afterwards.
+	if source == "Callback" and needs_emirate({
+		"plate_no": plate_fields["plate_no"],
+		"plate_area_name": plate_fields["plate_area_name"],
+		"camera_index_code": camera_index_code,
+		"event_time": event_time,
+	}):
+		record = _find_passing_record(
+			HikCentralClient(settings), camera_index_code, event_time, event_id,
+			plate_fields["plate_no"], quiet=True,
+		)
+		if record:
+			found = _extract_plate_fields(record, settings)
+			if is_emirate(found.get("plate_area_name")):
+				plate_fields.update({
+					k: found[k]
+					for k in ("plate_area_name", "plate_area_value", "combine_plate_license", "normalised_plate")
+				})
 
 	dedupe_key = build_dedupe_key(
-		event_id=event.get("eventId") or data.get("crossRecordSyscode"),
+		event_id=event_id,
 		camera_index_code=camera_index_code,
 		plate=plate_fields["plate_no"],
 		event_time=event_time,
@@ -234,7 +257,7 @@ def ingest_event(event, source="Callback", settings=None):
 	doc = frappe.get_doc({
 		"doctype": "ANPR Event Log",
 		"dedupe_key": dedupe_key,
-		"event_id": event.get("eventId") or data.get("crossRecordSyscode"),
+		"event_id": event_id,
 		"source": source,
 		"event_time": event_time,
 		"camera_index_code": camera_index_code,
@@ -363,7 +386,24 @@ def upgrade_plate_area(log_name, plate_fields, settings):
 		},
 		update_modified=False,
 	)
+	_notify_plate_area_resolved(log_name)
 	return True
+
+
+def _notify_plate_area_resolved(log_name):
+	"""Tell consuming apps a row's emirate arrived after insert, so they can re-match.
+
+	Apps register with ``anpr_plate_area_resolved = ["my_app.module.handler"]`` in their
+	hooks; each handler receives the log name. A failing handler never blocks another.
+	"""
+	for method in frappe.get_hooks("anpr_plate_area_resolved") or []:
+		try:
+			frappe.get_attr(method)(log_name)
+		except Exception:
+			frappe.log_error(
+				title="HikCentral: anpr_plate_area_resolved handler failed",
+				message=f"Handler: {method}\nANPR Event Log: {log_name}\n{frappe.get_traceback()}",
+			)
 
 
 def resolve_plate_area(log_name):
@@ -391,34 +431,14 @@ def resolve_plate_area(log_name):
 
 	settings = HikCentralSettings.get_instance()
 	client = HikCentralClient(settings)
-	start_str, end_str = platform_window(
-		add_to_date(doc.event_time, minutes=-AREA_LOOKUP_WINDOW_MINUTES),
-		add_to_date(doc.event_time, minutes=AREA_LOOKUP_WINDOW_MINUTES),
-	)
-	wanted_plate = normalise_plate(doc.plate_no)
 
 	for attempt in range(AREA_LOOKUP_ATTEMPTS):
 		if attempt:
 			time.sleep(AREA_LOOKUP_WAIT_SECONDS)
 		try:
-			rows = client.iter_pages(
-				CROSS_RECORDS,
-				{
-					"cameraIndexCode": doc.camera_index_code,
-					"startTime": start_str,
-					"endTime": end_str,
-					"sortField": "PassTime",
-					"orderType": 0,
-				},
-				page_size=50,
+			record = _find_passing_record(
+				client, doc.camera_index_code, doc.event_time, doc.event_id, doc.plate_no
 			)
-			record = None
-			for row in rows:
-				if doc.event_id and row.get("crossRecordSyscode") == doc.event_id:
-					record = row
-					break
-				if record is None and normalise_plate(row.get("plateNo")) == wanted_plate:
-					record = row
 		except Exception:
 			frappe.log_error(
 				title="HikCentral: emirate lookup failed",
@@ -429,6 +449,46 @@ def resolve_plate_area(log_name):
 		if record:
 			upgrade_plate_area(log_name, _extract_plate_fields(record, settings), settings)
 			return
+
+
+def _find_passing_record(client, camera_index_code, event_time, event_id, plate_no, quiet=False):
+	"""The platform's passing record for one read, or ``None``.
+
+	Matched on ``crossRecordSyscode`` (equal to the pushed ``eventId``), falling back to
+	the same plate at the same camera within a couple of minutes. ``quiet`` swallows
+	errors, for the inline lookup that must never stop a read being logged.
+	"""
+	try:
+		start_str, end_str = platform_window(
+			add_to_date(event_time, minutes=-AREA_LOOKUP_WINDOW_MINUTES),
+			add_to_date(event_time, minutes=AREA_LOOKUP_WINDOW_MINUTES),
+		)
+		wanted_plate = normalise_plate(plate_no)
+		fallback = None
+		for row in client.iter_pages(
+			CROSS_RECORDS,
+			{
+				"cameraIndexCode": camera_index_code,
+				"startTime": start_str,
+				"endTime": end_str,
+				"sortField": "PassTime",
+				"orderType": 0,
+			},
+			page_size=50,
+		):
+			if event_id and row.get("crossRecordSyscode") == event_id:
+				return row
+			if fallback is None and normalise_plate(row.get("plateNo")) == wanted_plate:
+				fallback = row
+		return fallback
+	except Exception:
+		if not quiet:
+			raise
+		frappe.log_error(
+			title="HikCentral: inline emirate lookup failed",
+			message=frappe.get_traceback(),
+		)
+		return None
 
 
 # ----------------------------------------------------------------------

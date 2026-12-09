@@ -107,3 +107,49 @@ class TestNeedsEmirate(unittest.TestCase):
 		self.assertFalse(anpr.needs_emirate(self.row(plate_area_name="OMN")))
 		self.assertFalse(anpr.needs_emirate(self.row(plate_no="Unknown")))
 		self.assertFalse(anpr.needs_emirate(self.row(camera_index_code=None)))
+
+
+class FakeClient:
+	def __init__(self, rows=None, error=None):
+		self.rows = rows or []
+		self.error = error
+		self.calls = []
+
+	def iter_pages(self, uri, payload=None, page_size=200):
+		self.calls.append(payload)
+		if self.error:
+			raise self.error
+		return iter(self.rows)
+
+
+class TestFindPassingRecord(unittest.TestCase):
+	EVENT_TIME = "2026-12-09 19:04:18"
+
+	def find(self, client, event_id="9C0C4DAE55204256B9BCAB6354419BA3", plate="B21065", quiet=False):
+		return anpr._find_passing_record(client, "6", self.EVENT_TIME, event_id, plate, quiet=quiet)
+
+	def test_matches_on_the_event_id(self):
+		other = dict(PASSING_RECORD_MENA, crossRecordSyscode="X", plateNo="B21065")
+		wanted = {"crossRecordSyscode": "9C0C4DAE55204256B9BCAB6354419BA3", "plateNo": "B21065",
+		          "country": 260, "combinePlateLicense": "AJM-B-B21065"}
+		self.assertIs(self.find(FakeClient([other, wanted])), wanted)
+
+	def test_falls_back_to_the_same_plate(self):
+		row = {"crossRecordSyscode": "other", "plateNo": "b21065", "country": 260}
+		self.assertIs(self.find(FakeClient([row])), row)
+
+	def test_nothing_found(self):
+		self.assertIsNone(self.find(FakeClient([dict(PASSING_RECORD_MENA)])))
+
+	def test_queries_the_right_camera_in_a_short_window(self):
+		client = FakeClient([])
+		self.find(client)
+		payload = client.calls[0]
+		self.assertEqual(payload["cameraIndexCode"], "6")
+		self.assertIn("19:02:18", payload["startTime"])
+		self.assertIn("19:06:18", payload["endTime"])
+
+	def test_quiet_swallows_errors_loud_raises(self):
+		self.assertIsNone(self.find(FakeClient(error=RuntimeError("down")), quiet=True))
+		with self.assertRaises(RuntimeError):
+			self.find(FakeClient(error=RuntimeError("down")))
