@@ -81,22 +81,38 @@ def normalise_plate(plate):
 	return re.sub(r"[^A-Z0-9]", "", str(plate).upper())
 
 
+# No UAE plate number is longer than five digits.
+MAX_PLATE_DIGITS = 5
+
+
 def strip_plate_code(plate_no, plate_category=None):
 	"""Remove a plate code that the camera read into the plate number.
 
-	UAE cameras sometimes fold the plate code into ``plateNo``: ``E33822`` with
-	``plateCategory`` ``E``, or ``82215M`` with ``M`` on an Omani plate, while the same car
-	read a minute earlier came through as ``33822``. Bookings store the number alone, so
-	the code has to come off before the two can be compared.
+	Cameras read the whole plate text, so the code is often folded into ``plateNo``:
+	``E33822`` with ``plateCategory`` ``E``, ``82215M`` with ``M`` on an Omani plate,
+	``2093981`` with ``20`` on an Abu Dhabi plate. Bookings store the number alone, so the
+	code has to come off before the two can be compared.
 
-	Only codes containing a letter are stripped. A numeric code (Abu Dhabi ``2``,
-	``13``) is never removed, because ``297895`` with code ``2`` may be a real six-digit
-	number, and guessing would fabricate a plate. The remainder must be digits only, so a
-	plate made mostly of letters is left alone.
+	A letter code is stripped from the front or back when the rest is all digits.
+
+	A numeric code is stripped from the front only when the read is longer than any real
+	plate number (five digits) and what is left is a valid number: ``2093981`` with code
+	``20`` is 20 + 93981, but ``21234`` with code ``2`` may genuinely be 21234, and guessing
+	would fabricate a plate, so it is left alone.
 	"""
 	plate = normalise_plate(plate_no)
 	code = normalise_plate(plate_category)
-	if not plate or not code or not any(ch.isalpha() for ch in code):
+	if not plate or not code:
+		return plate
+
+	if code.isdigit():
+		if len(plate) > MAX_PLATE_DIGITS and plate.isdigit() and plate.startswith(code):
+			rest = plate[len(code):]
+			if 1 <= len(rest) <= MAX_PLATE_DIGITS:
+				return rest
+		return plate
+
+	if not any(ch.isalpha() for ch in code):
 		return plate
 
 	if plate.startswith(code):

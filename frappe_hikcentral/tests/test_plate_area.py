@@ -174,8 +174,8 @@ class TestCleanPlateNumber(unittest.TestCase):
 		self.assertEqual(fields["combine_plate_license"], "UAE-BB-41635")
 
 	def test_plate_without_glued_code_is_left_alone(self):
-		data = {"plateNo": "355408", "plateCategory": "3", "country": 66}
-		self.assertEqual(anpr._extract_plate_fields(data, settings())["plate_no"], "355408")
+		data = {"plateNo": "97895", "plateCategory": "2", "country": 66}
+		self.assertEqual(anpr._extract_plate_fields(data, settings())["plate_no"], "97895")
 
 	def test_unknown_is_left_alone(self):
 		data = {"plateNo": "Unknown", "plateCategory": "", "country": 0}
@@ -191,3 +191,12 @@ class TestCleanPlateNumber(unittest.TestCase):
 		row = {"crossRecordSyscode": "other", "plateNo": "BB41635", "plateCategory": "BB", "country": 258}
 		found = anpr._find_passing_record(FakeClient([row]), "6", "2026-12-09 19:22:01", "x", "41635", "BB")
 		self.assertIs(found, row)
+
+
+class TestNumericCodeRead(unittest.TestCase):
+	def test_abu_dhabi_code_20(self):
+		data = {"plateNo": "2093981", "plateCategory": "20", "country": 256}
+		fields = anpr._extract_plate_fields(data, settings(mena=True))
+		self.assertEqual(fields["plate_no"], "93981")
+		self.assertEqual(fields["combine_plate_license"], "AUH-20-93981")
+		self.assertEqual(fields["normalised_plate"], "AUH2093981")

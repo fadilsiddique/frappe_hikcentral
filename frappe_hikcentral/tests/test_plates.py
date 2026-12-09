@@ -115,10 +115,26 @@ class TestStripPlateCode(unittest.TestCase):
 		self.assertEqual(strip_plate_code("33822", "E"), "33822")
 		self.assertEqual(strip_plate_code("68472", "I"), "68472")
 
-	def test_numeric_codes_are_never_stripped(self):
-		# "297895" with code "2" may be a genuine six-digit plate.
-		self.assertEqual(strip_plate_code("297895", "2"), "297895")
+	def test_numeric_code_glued_onto_an_over_long_read(self):
+		# AUH 20 93981 at 19:53 on 9 Dec 2026 came through as "2093981" / "20".
+		self.assertEqual(strip_plate_code("2093981", "20"), "93981")
+		# "355408" / "3": no UAE number has six digits, so it is 3 + 55408.
+		self.assertEqual(strip_plate_code("355408", "3"), "55408")
+		self.assertEqual(
+			identity_key("2093981", "20", "AUH", mena=True), identity_key("93981", "20", "AUH", mena=True)
+		)
+
+	def test_numeric_code_on_a_valid_length_read_is_left_alone(self):
+		# "21234" with code "2" may genuinely be 21234; never guess.
+		self.assertEqual(strip_plate_code("21234", "2"), "21234")
 		self.assertEqual(strip_plate_code("97895", "2"), "97895")
+
+	def test_numeric_code_that_does_not_lead_is_left_alone(self):
+		self.assertEqual(strip_plate_code("355408", "4"), "355408")
+
+	def test_numeric_strip_must_leave_a_valid_number(self):
+		# Seven digits minus a one-digit code is still six: not a plate, leave it.
+		self.assertEqual(strip_plate_code("1234567", "1"), "1234567")
 
 	def test_remainder_must_be_digits(self):
 		self.assertEqual(strip_plate_code("EABC", "E"), "EABC")
